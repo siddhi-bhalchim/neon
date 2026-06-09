@@ -1,0 +1,491 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NEON OVERDRIVE</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&display=swap');
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            overflow: hidden;
+        }
+
+        body {
+            background-color: #050505;
+            font-family: 'Orbitron', sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            color: white;
+        }
+
+        #game-container {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            max-width: 600px;
+            background: linear-gradient(180deg, #0a0a12 0%, #1a0a1a 100%);
+            box-shadow: 0 0 50px rgba(0, 255, 255, 0.1);
+            border: 2px solid #333;
+            overflow: hidden;
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        .ui-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            padding: 20px;
+        }
+
+        .hud {
+            display: flex;
+            justify-content: space-between;
+            font-size: 1.2rem;
+            text-shadow: 0 0 10px #00ffff;
+            z-index: 10;
+        }
+
+        .score-box span, .speed-box span {
+            color: #00ffff;
+            font-weight: 700;
+        }
+
+        .nitro-bar-container {
+            width: 200px;
+            height: 10px;
+            background: #333;
+            border: 1px solid #555;
+            transform: skewX(-20deg);
+            margin-top: 5px;
+        }
+
+        .nitro-fill {
+            height: 100%;
+            width: 100%;
+            background: linear-gradient(90deg, #ff00ff, #ff0099);
+            box-shadow: 0 0 15px #ff00ff;
+            transition: width 0.1s;
+        }
+
+        .menu-screen {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            text-align: center;
+            pointer-events: auto;
+            background: rgba(0, 0, 0, 0.85);
+            padding: 40px;
+            border: 1px solid #00ffff;
+            box-shadow: 0 0 30px rgba(0, 255, 255, 0.2);
+            backdrop-filter: blur(5px);
+            display: none;
+            z-index: 20;
+            width: 80%;
+        }
+
+        .menu-screen.active {
+            display: block;
+        }
+
+        h1 {
+            font-size: 3rem;
+            background: -webkit-linear-gradient(#00ffff, #ff00ff);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            margin-bottom: 20px;
+            font-style: italic;
+            letter-spacing: 2px;
+        }
+
+        p {
+            font-size: 0.9rem;
+            color: #ccc;
+            margin-bottom: 30px;
+        }
+
+        button {
+            background: transparent;
+            color: #00ffff;
+            font-family: 'Orbitron', sans-serif;
+            font-size: 1.2rem;
+            padding: 15px 40px;
+            border: 2px solid #00ffff;
+            cursor: pointer;
+            transition: all 0.3s;
+            text-transform: uppercase;
+            font-weight: 900;
+        }
+
+        button:hover {
+            background: #00ffff;
+            color: black;
+            box-shadow: 0 0 20px #00ffff;
+        }
+
+        .instructions {
+            font-size: 0.8rem;
+            color: #666;
+            margin-top: 15px;
+        }
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    <canvas id="gameCanvas"></canvas>
+
+    <div class="ui-layer">
+        <div class="hud">
+            <div class="score-box">SCORE: <span id="scoreEl">0</span></div>
+            <div class="speed-box">KM/H: <span id="speedEl">0</span></div>
+        </div>
+        <div>
+            <div style="text-align: right; font-size: 0.8rem; color: #ff00ff;">NITRO</div>
+            <div class="nitro-bar-container" style="margin-left: auto;">
+                <div class="nitro-fill" id="nitroEl"></div>
+            </div>
+        </div>
+    </div>
+
+    <div id="startMenu" class="menu-screen active">
+        <h1>NEON<br>OVERDRIVE</h1>
+        <p>Avoid traffic. Boost speed. Survive.</p>
+        <button id="startBtn">Ignition</button>
+        <div class="instructions">ARROWS to Steer | SPACE to Boost</div>
+    </div>
+
+    <div id="gameOverMenu" class="menu-screen">
+        <h1 style="color: #ff0055; -webkit-text-fill-color: #ff0055;">CRASHED</h1>
+        <p>Final Score: <span id="finalScore" style="color:white">0</span></p>
+        <button id="restartBtn">Restart</button>
+    </div>
+</div>
+
+<script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    
+    const scoreEl = document.getElementById('scoreEl');
+    const speedEl = document.getElementById('speedEl');
+    const nitroEl = document.getElementById('nitroEl');
+    const startMenu = document.getElementById('startMenu');
+    const gameOverMenu = document.getElementById('gameOverMenu');
+    const finalScoreEl = document.getElementById('finalScore');
+
+    function resize() {
+        canvas.width = canvas.parentElement.clientWidth;
+        canvas.height = canvas.parentElement.clientHeight;
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    let gameRunning = false;
+    let score = 0;
+    let speedBase = 5;
+    let player;
+    let obstacles = [];
+    let particles = [];
+    let roadMarkings = [];
+    
+    const keys = {
+        ArrowLeft: false,
+        ArrowRight: false,
+        a: false,
+        d: false,
+        Space: false
+    };
+
+    document.addEventListener('keydown', (e) => {
+        if(keys.hasOwnProperty(e.key)) keys[e.key] = true;
+        if(e.code === "Space") keys.Space = true;
+    });
+    document.addEventListener('keyup', (e) => {
+        if(keys.hasOwnProperty(e.key)) keys[e.key] = false;
+        if(e.code === "Space") keys.Space = false;
+    });
+
+    class Player {
+        constructor() {
+            this.w = 50;
+            this.h = 80;
+            this.x = canvas.width / 2 - this.w / 2;
+            this.y = canvas.height - 150;
+            this.color = '#00ffff';
+            this.trail = [];
+            this.nitro = 100;
+            this.isBoosting = false;
+            this.angle = 0;
+        }
+
+        update() {
+            if (keys.ArrowLeft || keys.a) this.x -= 7;
+            if (keys.ArrowRight || keys.d) this.x += 7;
+
+            if (this.x < 20) this.x = 20;
+            if (this.x > canvas.width - this.w - 20) this.x = canvas.width - this.w - 20;
+
+            if (keys.Space && this.nitro > 0) {
+                this.isBoosting = true;
+                this.nitro -= 1.5;
+                createParticles(this.x + this.w/2, this.y + this.h, 2, '#ff00ff');
+            } else {
+                this.isBoosting = false;
+                if (this.nitro < 100) this.nitro += 0.2;
+            }
+            if (this.nitro < 0) this.nitro = 0;
+            if (this.nitro > 100) this.nitro = 100;
+
+            let targetAngle = 0;
+            if (keys.ArrowLeft || keys.a) targetAngle = -0.2;
+            if (keys.ArrowRight || keys.d) targetAngle = 0.2;
+            this.angle += (targetAngle - this.angle) * 0.1;
+
+            this.trail.push({x: this.x + this.w/2, y: this.y + this.h});
+            if (this.trail.length > 15) this.trail.shift();
+        }
+
+        draw() {
+            ctx.beginPath();
+            for(let i=0; i<this.trail.length; i++) {
+                let pos = this.trail[i];
+                ctx.lineTo(pos.x, pos.y);
+            }
+            ctx.strokeStyle = `rgba(0, 255, 255, 0.5)`;
+            ctx.lineWidth = this.w / 2;
+            ctx.lineCap = 'round';
+            ctx.stroke();
+
+            ctx.save();
+            ctx.translate(this.x + this.w/2, this.y + this.h/2);
+            ctx.rotate(this.angle);
+            
+            ctx.shadowBlur = 20;
+            ctx.shadowColor = this.color;
+
+            ctx.fillStyle = '#000';
+            ctx.strokeStyle = this.color;
+            ctx.lineWidth = 3;
+
+            ctx.beginPath();
+            ctx.moveTo(-this.w/2, this.h/2);
+            ctx.lineTo(-this.w/2, -this.h/4);
+            ctx.lineTo(-this.w/4, -this.h/2);
+            ctx.lineTo(this.w/4, -this.h/2);
+            ctx.lineTo(this.w/2, -this.h/4);
+            ctx.lineTo(this.w/2, this.h/2);
+            ctx.closePath();
+            
+            ctx.fill();
+            ctx.stroke();
+
+            ctx.beginPath();
+            ctx.moveTo(-10, -10);
+            ctx.lineTo(-10, 30);
+            ctx.lineTo(10, 30);
+            ctx.lineTo(10, -10);
+            ctx.fillStyle = this.isBoosting ? '#ff00ff' : '#fff';
+            ctx.fill();
+
+            ctx.restore();
+        }
+    }
+
+    class Obstacle {
+        constructor() {
+            this.w = 50;
+            this.h = 80;
+            this.x = Math.random() * (canvas.width - 80) + 20;
+            this.y = -100;
+            this.color = Math.random() > 0.5 ? '#ff0055' : '#ffaa00';
+            this.speed = speedBase + 2;
+        }
+
+        update(speed) {
+            this.y += speed;
+        }
+
+        draw() {
+            ctx.shadowBlur = 15;
+            ctx.shadowColor = this.color;
+            ctx.fillStyle = this.color;
+            
+            ctx.beginPath();
+            ctx.moveTo(this.x, this.y);
+            ctx.lineTo(this.x + this.w, this.y);
+            ctx.lineTo(this.x + this.w - 10, this.y + this.h);
+            ctx.lineTo(this.x + 10, this.y + this.h);
+            ctx.lineTo(this.x, this.y);
+            ctx.fill();
+            
+            // Roof
+            ctx.fillStyle = '#000';
+            ctx.fillRect(this.x + 10, this.y + 10, this.w - 20, this.h - 20);
+        }
+    }
+
+    class Particle {
+        constructor(x, y, color) {
+            this.x = x;
+            this.y = y;
+            this.vx = (Math.random() - 0.5) * 2;
+            this.vy = Math.random() * 5 + 2;
+            this.life = 1;
+            this.color = color;
+        }
+
+        update() {
+            this.x += this.vx;
+            this.y += this.vy;
+            this.life -= 0.05;
+        }
+
+        draw() {
+            ctx.globalAlpha = this.life;
+            ctx.fillStyle = this.color;
+            ctx.beginPath();
+            ctx.arc(this.x, this.y, 3, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.globalAlpha = 1;
+        }
+    }
+
+    class RoadMarking {
+        constructor() {
+            this.y = -50;
+        }
+        
+        update(speed) {
+            this.y += speed;
+        }
+        
+        draw() {
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.3)';
+            ctx.fillRect(canvas.width/2 - 5, this.y, 10, 40);
+        }
+    }
+
+    function createParticles(x, y, count, color) {
+        for(let i=0; i<count; i++) {
+            particles.push(new Particle(x, y, color));
+        }
+    }
+
+    function init() {
+        player = new Player();
+        obstacles = [];
+        particles = [];
+        roadMarkings = [];
+        score = 0;
+        speedBase = 5;
+        
+        for(let i=0; i<5; i++) {
+            let m = new RoadMarking();
+            m.y = i * 150;
+            roadMarkings.push(m);
+        }
+    }
+
+    function loop() {
+        if (!gameRunning) return;
+        
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        
+        // Dynamic Speed based on Score and Nitro
+        let currentSpeed = speedBase + (score / 500) + (player.isBoosting ? 5 : 0);
+        
+        // Update Road
+        roadMarkings.forEach((m, index) => {
+            m.update(currentSpeed);
+            if (m.y > canvas.height) {
+                m.y = -50;
+            }
+            m.draw();
+        });
+
+        // Player
+        player.update();
+        player.draw();
+        
+        // Spawn Obstacles
+        if (Math.random() < 0.02 + (score/10000)) {
+            obstacles.push(new Obstacle());
+        }
+
+        // Update Obstacles & Collision
+        for (let i = obstacles.length - 1; i >= 0; i--) {
+            let ob = obstacles[i];
+            ob.update(currentSpeed);
+            ob.draw();
+
+            // Simple AABB Collision
+            if (player.x < ob.x + ob.w &&
+                player.x + player.w > ob.x &&
+                player.y < ob.y + ob.h &&
+                player.y + player.h > ob.y) {
+                gameOver();
+            }
+
+            if (ob.y > canvas.height) {
+                obstacles.splice(i, 1);
+                score += 10;
+            }
+        }
+
+        // Particles
+        for (let i = particles.length - 1; i >= 0; i--) {
+            let p = particles[i];
+            p.update();
+            p.draw();
+            if (p.life <= 0) particles.splice(i, 1);
+        }
+
+        // UI Update
+        scoreEl.innerText = score;
+        speedEl.innerText = Math.floor(currentSpeed * 20);
+        nitroEl.style.width = player.nitro + '%';
+
+        requestAnimationFrame(loop);
+    }
+
+    function start() {
+        init();
+        gameRunning = true;
+        startMenu.classList.remove('active');
+        loop();
+    }
+
+    function gameOver() {
+        gameRunning = false;
+        finalScoreEl.innerText = score;
+        gameOverMenu.classList.add('active');
+    }
+
+    document.getElementById('startBtn').addEventListener('click', start);
+    document.getElementById('restartBtn').addEventListener('click', start);
+
+    // Initial Render
+    resize();
+    ctx.fillStyle = '#0a0a12';
+    ctx.fillRect(0,0,canvas.width, canvas.height);
+
+</script>
+</body>
+</html>
